@@ -75,7 +75,9 @@ export interface ClosingReportParams {
 
 // Params for listing closing reports
 export interface ClosingReportListParams {
-  outletId?: string
+  // Wajib: server menolak 422 tanpa outlet (ClosingReportIndexRequest) —
+  // dulu tanpa parameter ini laporan semua outlet ikut terkirim.
+  outletId: string
   startDate?: string
   endDate?: string
   status?: 'draft' | 'submitted' | 'verified'
@@ -121,7 +123,7 @@ class ClosingReportService {
   }
 
   // Get list of closing reports
-  async getAll(params?: ClosingReportListParams): Promise<ClosingReportSummary[]> {
+  async getAll(params: ClosingReportListParams): Promise<ClosingReportSummary[]> {
     const response = await apiClient.get<{ data: ClosingReportSummary[] }>(
       this.endpoint,
       { params }

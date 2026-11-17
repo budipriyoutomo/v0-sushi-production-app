@@ -191,11 +191,21 @@ export function ClosingReport() {
 
   // Get Closing Drafts from API
   const handleGetClosingDrafts = async () => {
+    // Outlet kosong berarti tidak boleh fetch — server menjawab 422.
+    if (!selectedOutletId) {
+      toast({
+        title: 'Error',
+        description: 'Please select an outlet first',
+        variant: 'destructive',
+      })
+      return
+    }
+
     setDraftDialogOpen(true)
     setIsLoadingDrafts(true)
     try {
       const drafts = await closingReportService.getAll({
-        outletId: selectedOutletId || undefined,
+        outletId: selectedOutletId,
         status: 'draft',
       })
       setClosingDrafts(drafts)
