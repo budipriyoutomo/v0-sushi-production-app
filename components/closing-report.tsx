@@ -586,7 +586,11 @@ export function ClosingReport() {
                 <input
                   type="file"
                   multiple
-                  accept="image/*"
+                  // Sama dengan UploadWastePhotosRequest di backend (jpg/png/webp,
+                  // maks 10 foto × 5 MB). `image/*` dulu menawarkan SVG/GIF/HEIC
+                  // yang kini ditolak 422; daftar eksplisit juga membuat iOS
+                  // mengonversi foto HEIC kamera ke JPEG saat dipilih.
+                  accept="image/jpeg,image/png,image/webp"
                   onChange={handlePhotoUpload}
                   className="hidden"
                   id="waste-photos"
