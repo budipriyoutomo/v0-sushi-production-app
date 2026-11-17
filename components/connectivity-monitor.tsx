@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { drainOfflineQueue, getQueuedRequestCount } from "@/services/offline-queue"
+import { drainOfflineQueue, getQueueSummary } from "@/services/offline-queue"
 import { logOperationalError } from "@/services/error-logger"
+import { useAuthStore } from "@/stores/auth-store"
 import { useConnectivityStore } from "@/stores/connectivity-store"
 import { useOperationalUiStore } from "@/stores/operational-ui-store"
 import { toast } from "@/hooks/use-toast"
@@ -13,10 +14,13 @@ export function ConnectivityMonitor() {
   useEffect(() => {
     let isDisposed = false
 
+    // Antrean per user: "pending" hanya milik user yang login, sisanya milik
+    // user lain yang menunggu pemiliknya (services/offline-queue.ts).
     async function refreshQueueCount() {
-      const count = await getQueuedRequestCount()
+      const summary = await getQueueSummary()
       if (!isDisposed) {
-        useConnectivityStore.getState().setPendingMutationCount(count)
+        useConnectivityStore.getState().setPendingMutationCount(summary.own)
+        useConnectivityStore.getState().setForeignMutationCount(summary.foreign)
       }
     }
 
@@ -28,6 +32,7 @@ export function ConnectivityMonitor() {
       try {
         const result = await drainOfflineQueue()
         useConnectivityStore.getState().setPendingMutationCount(result.remaining)
+        useConnectivityStore.getState().setForeignMutationCount(result.foreign)
         useOperationalUiStore.getState().markQueueDrained()
 
         if (result.retried > 0) {
@@ -83,8 +88,26 @@ export function ConnectivityMonitor() {
     const interval = window.setInterval(refreshQueueCount, 15000)
     hasMounted.current = true
 
+    // Komponen ini hidup di Providers dan tidak di-mount ulang saat user
+    // berganti. Pergantian user adalah saat antrean milik user baru boleh
+    // dikirim — tanpa ini antreannya menunggu koneksi putus-sambung dulu.
+    // Saat logout (user null) hanya hitungannya yang diperbarui.
+    let lastUserId = useAuthStore.getState().user?.id ?? null
+    const unsubscribeAuth = useAuthStore.subscribe((state) => {
+      const userId = state.user?.id ?? null
+      if (userId === lastUserId) return
+      lastUserId = userId
+
+      if (userId !== null && navigator.onLine) {
+        void retryQueue()
+      } else {
+        void refreshQueueCount()
+      }
+    })
+
     return () => {
       isDisposed = true
+      unsubscribeAuth()
       window.removeEventListener("online", handleOnline)
       window.removeEventListener("offline", handleOffline)
       window.clearInterval(interval)

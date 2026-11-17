@@ -30,6 +30,7 @@ import {
   ChevronRight
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
+import { useGuardedLogout } from '@/hooks/use-guarded-logout'
 import { ThemeToggle } from '@/components/theme-toggle'
 
 interface NavItem {
@@ -50,7 +51,7 @@ interface SidebarNavProps {
 
 export function SidebarNav({ role }: SidebarNavProps) {
   const pathname = usePathname()
-  const { user, logout } = useAuth()
+  const { user } = useAuth()
   
   // 3. Tambahkan State untuk Collapse
   const [isCollapsed, setIsCollapsed] = useState(false)
@@ -113,10 +114,10 @@ export function SidebarNav({ role }: SidebarNavProps) {
     return 'Maharasa System'
   }
 
-  const handleLogout = async () => {
-    await logout()
+  // Bertanya dulu kalau antrean offline user ini belum terkirim.
+  const { requestLogout: handleLogout, confirmDialog: logoutConfirmDialog } = useGuardedLogout(() => {
     window.location.href = '/login'
-  }
+  })
 
   return (
     <>
@@ -238,6 +239,7 @@ export function SidebarNav({ role }: SidebarNavProps) {
             {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
         </button>
       </div>
+      {logoutConfirmDialog}
     </>
   )
 }

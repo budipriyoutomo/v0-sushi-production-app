@@ -3,14 +3,34 @@ import type { AxiosRequestConfig, Method } from "axios"
 import apiClient from "@/lib/api/client"
 import { logOperationalError } from "@/services/error-logger"
 import { isTransientApiError } from "@/services/api-errors"
+import { useAuthStore } from "@/stores/auth-store"
 
 // A queued request that keeps failing with a non-transient (client) error, or
 // exceeds this many attempts, is dropped so it cannot wedge the whole queue.
 const MAX_ATTEMPTS = 8
 
 const DB_NAME = "maharasa-offline-queue"
-const DB_VERSION = 1
 const STORE_NAME = "requests"
+
+/**
+ * v1 → v2: setiap item membawa `userId` pemiliknya. Item lama (v1) diberi
+ * `UNKNOWN_QUEUE_USER` oleh upgrade, bukan dihapus — piringnya sudah ditandai
+ * dapur. Diekspor supaya test membuka DB dengan versi yang sama; membuka versi
+ * lebih rendah dari yang sudah ada melempar VersionError.
+ */
+export const OFFLINE_QUEUE_DB_VERSION = 2
+
+/**
+ * Pemilik item yang diantre sebelum DB versi 2.
+ *
+ * KEPUTUSAN TRANSISI: item tanpa pemilik dikirim oleh user mana pun yang
+ * sedang login — perilaku lama, hanya untuk sisa antrean dari sebelum deploy.
+ * Menahannya sampai "pemiliknya" login tidak mungkin (pemiliknya tidak
+ * diketahui), jadi pilihannya hanya dikirim atau hilang selamanya. Di
+ * lapangan antrean dikosongkan begitu koneksi kembali, jadi item seperti ini
+ * habis dalam hitungan menit setelah update.
+ */
+export const UNKNOWN_QUEUE_USER = "unknown"
 
 export type QueuedMethod = "post" | "put" | "patch"
 
@@ -24,6 +44,13 @@ export interface QueuedRequest {
   createdAt: number
   lastAttemptAt?: number
   attempts: number
+  /**
+   * User yang mengantre. Antrean dikirim ulang lewat `apiClient`, yang memakai
+   * token user yang SEDANG login — tanpa kolom ini aksi user A yang diantre
+   * offline tercatat atas nama user B (userstamps) begitu B login di tablet
+   * yang sama, atau ditolak 403 karena outletnya bukan milik B lalu dibuang.
+   */
+  userId: string
 }
 
 interface OfflineQueueDb extends DBSchema {
@@ -34,6 +61,14 @@ interface OfflineQueueDb extends DBSchema {
       "by-created-at": number
     }
   }
+}
+
+export interface QueueSummary {
+  /** Bisa dikirim user yang sedang login. */
+  own: number
+  /** Milik user lain — disimpan sampai pemiliknya login lagi. */
+  foreign: number
+  total: number
 }
 
 function isBrowser() {
@@ -53,16 +88,44 @@ function shouldSkipQueue(url?: string) {
   return ["/login", "/login-pin", "/logout", "/auth/refresh"].some((path) => url.includes(path))
 }
 
+/** `user.id` selalu string (lihat transformUser), tapi dinormalkan lagi di sini. */
+function currentUserId(): string | null {
+  const id = useAuthStore.getState().user?.id
+  return id === undefined || id === null || id === "" ? null : String(id)
+}
+
+/** Boleh dikirim sekarang oleh `userId`? Tanpa user login: tidak ada. */
+function isDrainableBy(request: QueuedRequest, userId: string | null) {
+  if (userId === null) return false
+  return request.userId === userId || request.userId === UNKNOWN_QUEUE_USER
+}
+
 // Reuse a single connection. Tanpa memoize, setiap pemanggilan (termasuk polling
 // jumlah antrean tiap 15 detik di ConnectivityMonitor) membuka koneksi IndexedDB
 // baru — pemborosan yang tidak perlu.
 let dbPromise: ReturnType<typeof openConnection> | null = null
 
 function openConnection() {
-  return openDB<OfflineQueueDb>(DB_NAME, DB_VERSION, {
-    upgrade(db) {
-      const store = db.createObjectStore(STORE_NAME, { keyPath: "id" })
-      store.createIndex("by-created-at", "createdAt")
+  return openDB<OfflineQueueDb>(DB_NAME, OFFLINE_QUEUE_DB_VERSION, {
+    async upgrade(db, oldVersion, _newVersion, tx) {
+      if (oldVersion < 1) {
+        const store = db.createObjectStore(STORE_NAME, { keyPath: "id" })
+        store.createIndex("by-created-at", "createdAt")
+      }
+
+      if (oldVersion < 2) {
+        // Antrean yang sudah ada di tablet dipertahankan, hanya ditandai tanpa
+        // pemilik. Hanya operasi IndexedDB yang di-await di sini — menunggu hal
+        // lain membuat transaksi upgrade tertutup di tengah jalan.
+        let cursor = await tx.objectStore(STORE_NAME).openCursor()
+
+        while (cursor) {
+          if (!cursor.value.userId) {
+            await cursor.update({ ...cursor.value, userId: UNKNOWN_QUEUE_USER })
+          }
+          cursor = await cursor.continue()
+        }
+      }
     },
   })
 }
@@ -161,27 +224,55 @@ export async function enqueueOfflineRequest(config: AxiosRequestConfig) {
     headers: normalizeHeaders(config.headers),
     createdAt: Date.now(),
     attempts: 0,
+    // Tanpa user login mutasi akan 401 (non-transien, tidak pernah sampai
+    // sini); fallback hanya supaya kolomnya tidak pernah kosong.
+    userId: currentUserId() ?? UNKNOWN_QUEUE_USER,
   }
 
   await db.put(STORE_NAME, request)
   return request
 }
 
+/** Jumlah seluruh item, milik siapa pun. */
 export async function getQueuedRequestCount() {
   const db = await getDb()
   if (!db) return 0
   return db.count(STORE_NAME)
 }
 
+/** Dipisah per pemilik, dilihat dari user yang sedang login. */
+export async function getQueueSummary(): Promise<QueueSummary> {
+  const db = await getDb()
+  if (!db) return { own: 0, foreign: 0, total: 0 }
+
+  const userId = currentUserId()
+  const requests = await db.getAll(STORE_NAME)
+  const own = requests.filter((request) => isDrainableBy(request, userId)).length
+
+  return { own, foreign: requests.length - own, total: requests.length }
+}
+
+/**
+ * Kirim ulang antrean milik user yang sedang login, urut waktu pembuatan.
+ *
+ * Item milik user lain **dilewati, tidak dibuang**: tetap di DB sampai
+ * pemiliknya login lagi. Dilewati juga tidak menghentikan drain — hanya error
+ * transien di item sendiri yang menghentikannya, seperti sebelumnya.
+ *
+ * `remaining` = sisa milik user ini; `foreign` = milik user lain.
+ */
 export async function drainOfflineQueue() {
   const db = await getDb()
-  if (!db || !navigator.onLine) return { retried: 0, dropped: 0, remaining: 0 }
+  if (!db || !navigator.onLine) return { retried: 0, dropped: 0, remaining: 0, foreign: 0 }
 
+  const userId = currentUserId()
   const requests = await db.getAllFromIndex(STORE_NAME, "by-created-at")
   let retried = 0
   let dropped = 0
 
   for (const request of requests) {
+    if (!isDrainableBy(request, userId)) continue
+
     const attempts = request.attempts + 1
 
     await db.put(STORE_NAME, {
@@ -229,9 +320,12 @@ export async function drainOfflineQueue() {
     }
   }
 
+  const summary = await getQueueSummary()
+
   return {
     retried,
     dropped,
-    remaining: await db.count(STORE_NAME),
+    remaining: summary.own,
+    foreign: summary.foreign,
   }
 }

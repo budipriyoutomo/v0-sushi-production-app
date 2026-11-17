@@ -12,13 +12,15 @@ import {
   enqueueOfflineRequest,
   drainOfflineQueue,
   getQueuedRequestCount,
+  OFFLINE_QUEUE_DB_VERSION,
 } from "@/services/offline-queue"
+import { useAuthStore } from "@/stores/auth-store"
 
 // axios.isAxiosError only checks the `isAxiosError` flag, so these stand in for real errors.
 const transientError = { isAxiosError: true, code: "ERR_NETWORK", message: "Network Error" }
 
 async function resetDb() {
-  const db = await openDB("maharasa-offline-queue", 1, {
+  const db = await openDB("maharasa-offline-queue", OFFLINE_QUEUE_DB_VERSION, {
     upgrade(d) {
       if (!d.objectStoreNames.contains("requests")) {
         const store = d.createObjectStore("requests", { keyPath: "id" })
@@ -37,6 +39,8 @@ function setOnline(value: boolean) {
 describe("offline-queue resilience", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
+    // Antrean per user (DB v2): drain hanya mengirim milik user yang login.
+    useAuthStore.setState({ user: { id: "1" } as never, status: "authenticated", lastRestoredAt: null })
     await resetDb()
     setOnline(true)
   })
@@ -116,7 +120,7 @@ describe("offline-queue resilience", () => {
       headers: { Authorization: "Bearer secret", "X-Client-Request-Id": "id-secure" },
     })
 
-    const db = await openDB("maharasa-offline-queue", 1)
+    const db = await openDB("maharasa-offline-queue", OFFLINE_QUEUE_DB_VERSION)
     const stored = await db.get("requests", "id-secure")
     db.close()
 

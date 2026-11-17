@@ -88,6 +88,15 @@ Ini bagian paling halus di frontend. Baca `services/offline-queue.ts` sebelum me
 - `createRequestId()` — UUID acak, **unik per aksi user**. Ini yang jadi kunci idempotensi di server. Dua aksi identik yang sah (produksi item sama dua kali) harus punya id berbeda, kalau tidak backend akan memutar ulang respons pertama dan diam-diam membuang yang kedua.
 - `createQueueRequestId()` — hash isi request. Hanya dipakai sebagai kunci dedup antrean ketika header belum ada.
 
+**Antrean milik user, bukan milik tablet (DB versi 2).** Retry memakai token user yang *sedang* login, jadi tanpa pemilik aksi user A yang diantre offline tercatat atas nama user B begitu B login (userstamps), atau ditolak 403 lalu dibuang. Karena itu:
+- Setiap item membawa `userId` (dari `auth-store` saat enqueue).
+- `drainOfflineQueue()` hanya mengirim milik user yang login. Milik user lain **dilewati, tidak dibuang**, dan tidak menghentikan drain. Tanpa user login: tidak ada yang dikirim.
+- Item dari DB versi 1 diberi `userId: "unknown"` oleh upgrade dan dikirim user mana pun yang login — keputusan transisi supaya antrean lama tidak hilang (pemiliknya tidak diketahui).
+- `ConnectivityMonitor` men-drain saat user berganti, bukan hanya saat online/mount — ia tidak di-mount ulang saat login.
+- Banner menampilkan "Ada N aksi tertunda milik user lain"; logout dengan antrean sendiri meminta konfirmasi (`hooks/use-guarded-logout.tsx`, dialog shadcn, bukan `window.confirm`).
+
+Test yang membuka DB langsung harus memakai `OFFLINE_QUEUE_DB_VERSION`, bukan literal — membuka versi lebih rendah dari yang ada melempar `VersionError`.
+
 **Yang tidak diantre:** endpoint auth (`/login`, `/login-pin`, `/logout`, `/auth/refresh`) dan payload `FormData` (upload foto waste).
 
 Header `Authorization` sengaja tidak ikut disimpan (`normalizeHeaders` membuangnya) — token segar dipasang ulang oleh interceptor saat retry.

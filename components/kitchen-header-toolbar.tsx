@@ -8,6 +8,7 @@ import { LogOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/hooks/use-auth'
+import { useGuardedLogout } from '@/hooks/use-guarded-logout'
 import { log } from 'console'
 
 type Role = 'admin' | 'kitchen'
@@ -47,7 +48,7 @@ export function KitchenHeaderToolbar() {
   const router = useRouter()
   const pathname = usePathname()
 
-  const { user, logout, isLoading, isAuthenticated } = useAuth() 
+  const { user, isLoading, isAuthenticated } = useAuth()
   const role = (user?.role || '').toLowerCase() as Role
 
   const allowedMenus = useMemo(() => {
@@ -63,13 +64,10 @@ export function KitchenHeaderToolbar() {
   }, [role, user])
 
 
-  const handleLogout = async () => {
-    try {
-      await logout()
-    } finally {
-      router.replace('/login/kitchen')
-    }
-  }
+  // Bertanya dulu kalau antrean offline user ini belum terkirim.
+  const { requestLogout: handleLogout, confirmDialog: logoutConfirmDialog } = useGuardedLogout(() =>
+    router.replace('/login/kitchen')
+  )
 
   const isActive = (path: string) => {
     return pathname === path
@@ -127,6 +125,7 @@ export function KitchenHeaderToolbar() {
               <LogOut className="h-4 w-4" />
               Logout
             </Button>
+            {logoutConfirmDialog}
           </div>
         </div>
       </div>
