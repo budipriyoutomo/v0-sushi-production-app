@@ -222,14 +222,18 @@ class ProductionService {
     return response.data.data.closed
   }
 
-  async markWaste(itemIds: string[]): Promise<void> {
-    await apiClient.post(`${this.endpoint}/mark-waste`, { itemIds })
+  // Mutasi berbasis itemIds selalu membawa outlet aktif. Tanpa itu middleware
+  // `outlet.access` tidak memeriksa apa pun, dan server hanya bisa menebak
+  // outletnya dari piring (jalur transisi untuk antrean offline lama).
+  async markWaste(outletId: string, itemIds: string[]): Promise<void> {
+    await apiClient.post(`${this.endpoint}/mark-waste`, { outletId, itemIds })
   }
 
   // Record waste
   async recordWaste(data: {
-    itemIds: string[] 
-    reason: string 
+    outletId: string
+    itemIds: string[]
+    reason: string
   }): Promise<WasteRecord> {
     const response = await apiClient.post<{ data: WasteRecord }>(`${this.endpoint}/waste`, data)
     return response.data.data
@@ -264,13 +268,14 @@ class ProductionService {
    * server, dan pemanggil menampilkannya sebagai keterangan, bukan kegagalan.
    */
   async updateExpiredBulk(
+    outletId: string,
     itemIds: string[],
     status: 'sold' | 'waste',
     notes?: string
   ): Promise<BulkExpiredResult> {
     const response = await apiClient.post<{ data: BulkExpiredResult }>(
       `${this.endpoint}/expired/bulk`,
-      { itemIds, status, notes }
+      { outletId, itemIds, status, notes }
     )
     return response.data.data
   }

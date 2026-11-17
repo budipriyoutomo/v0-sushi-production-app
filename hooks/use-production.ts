@@ -116,9 +116,9 @@ export function useConveyorGroups(outletId: string | null) {
    * bukan dua request per piring.
    */
   const wasteItems = async (itemIds: string[], reason: string): Promise<void> => {
-    if (itemIds.length === 0) return
-    await productionService.recordWaste({ itemIds, reason })
-    await productionService.markWaste(itemIds)
+    if (!outletId || itemIds.length === 0) return
+    await productionService.recordWaste({ outletId, itemIds, reason })
+    await productionService.markWaste(outletId, itemIds)
     await mutate()
   }
 
@@ -158,7 +158,9 @@ export function useExpiredGroups(outletId: string | null) {
     status: 'sold' | 'waste',
     notes?: string
   ): Promise<BulkExpiredResult> => {
-    const result = await productionService.updateExpiredBulk(itemIds, status, notes)
+    // Outlet kosong berarti tidak boleh mengirim apa pun — sama seperti fetch.
+    if (!outletId) return { updated: 0, skipped: itemIds.length }
+    const result = await productionService.updateExpiredBulk(outletId, itemIds, status, notes)
     await mutate()
     return result
   }
@@ -184,7 +186,7 @@ export function useWasteRecords(outletId: string | null, startDate: string | nul
 
   const recordWaste = async (itemIds: string[], reason: string): Promise<WasteRecord | null> => {
     if (!outletId) return null
-    const record = await productionService.recordWaste({ itemIds, reason })
+    const record = await productionService.recordWaste({ outletId, itemIds, reason })
     await mutate()
     return record
   }

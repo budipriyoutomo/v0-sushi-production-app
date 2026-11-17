@@ -114,17 +114,41 @@ describe("belt screens read the grouped endpoints", () => {
   })
 
   it("closes a batch with one POST to /production/expired/bulk", async () => {
-    await productionService.updateExpiredBulk(["a", "b"], "waste", "Kering")
+    await productionService.updateExpiredBulk("outlet-1", ["a", "b"], "waste", "Kering")
 
     // Satu request untuk seluruh batch. Versi per-piring akan memakai
     // PUT /production/expired/{id} sekali per piring.
     expect(mockClient.post).toHaveBeenCalledTimes(1)
     expect(mockClient.post).toHaveBeenCalledWith("/production/expired/bulk", {
+      outletId: "outlet-1",
       itemIds: ["a", "b"],
       status: "waste",
       notes: "Kering",
     })
     expect(mockClient.put).not.toHaveBeenCalled()
+  })
+
+  // Mutasi berbasis itemIds wajib membawa outlet: tanpa itu `outlet.access`
+  // di server tidak memeriksa apa pun dan piring outlet lain bisa ikut tertutup.
+  it("sends the outlet with /production/mark-waste", async () => {
+    await productionService.markWaste("outlet-1", ["a", "b"])
+
+    expect(mockClient.post).toHaveBeenCalledWith("/production/mark-waste", {
+      outletId: "outlet-1",
+      itemIds: ["a", "b"],
+    })
+  })
+
+  it("sends the outlet with /production/waste", async () => {
+    mockClient.post.mockResolvedValueOnce({ data: { data: [] } })
+
+    await productionService.recordWaste({ outletId: "outlet-1", itemIds: ["a"], reason: "Jatuh" })
+
+    expect(mockClient.post).toHaveBeenCalledWith("/production/waste", {
+      outletId: "outlet-1",
+      itemIds: ["a"],
+      reason: "Jatuh",
+    })
   })
 })
 
