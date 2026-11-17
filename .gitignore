@@ -25,4 +25,5 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-package-lock.json
+# package-lock.json SENGAJA di-commit: npm adalah package manager proyek ini,
+# dan build memakai `npm ci` supaya versi dependensi sama di setiap mesin.

@@ -176,6 +176,10 @@ Dua setelan yang sudah disetel sengaja, jangan diubah tanpa alasan kuat:
 
 ---
 
+## Package manager: npm
+
+`package-lock.json` di-commit, dan build/CI memakai **`npm ci`** (bukan `npm install`) supaya versi dependensi sama di setiap mesin. Repo ini sempat punya `pnpm-lock.yaml` + field `packageManager: pnpm`, sementara `package-lock.json` di-gitignore — tidak ada lockfile yang benar-benar berlaku. Jangan tambahkan lockfile pnpm/yarn lagi; menambah dependensi berarti `npm install <paket>` lalu commit `package-lock.json`-nya.
+
 ## Testing
 
 ```bash
