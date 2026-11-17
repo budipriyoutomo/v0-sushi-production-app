@@ -1,4 +1,5 @@
 import withPWAInit from "next-pwa"
+import { isCacheableApiRequest } from "./lib/pwa-cache-policy.mjs"
 
 const withPWA = withPWAInit({
   dest: "public",
@@ -54,10 +55,11 @@ const withPWA = withPWAInit({
       // `/reports/pos-data` sengaja tidak lewat cache: angkanya dipakai untuk
       // rekonsiliasi, dan endpoint itu cukup berat untuk melewati timeout 3s —
       // operator lalu menerima angka request sebelumnya tanpa tanda apa pun.
-      // Lebih baik gagal terlihat daripada basi diam-diam.
-      urlPattern: ({ url }) =>
-        (url.pathname.startsWith("/api/") || url.href.includes("/api/")) &&
-        !url.pathname.includes("/reports/pos-data"),
+      // Lebih baik gagal terlihat daripada basi diam-diam. Endpoint identitas
+      // user dan laporan lain ikut dikecualikan — daftarnya di
+      // lib/pwa-cache-policy.mjs. Cache ini dikunci URL, bukan token, jadi
+      // dibuang di setiap batas sesi (lib/pwa-cache.ts).
+      urlPattern: isCacheableApiRequest,
       handler: "NetworkFirst",
       method: "GET",
       options: {

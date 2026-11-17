@@ -3,6 +3,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import type { User } from "@/lib/types"
+import { clearApiCaches } from "@/lib/pwa-cache"
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated"
 
@@ -23,7 +24,15 @@ export const useAuthStore = create<AuthState>()(
       lastRestoredAt: null,
       setSession: (user, status) => set({ user, status, lastRestoredAt: Date.now() }),
       setStatus: (status) => set({ status }),
-      clearSession: () => set({ user: null, status: "unauthenticated", lastRestoredAt: null }),
+      // Satu titik untuk semua sesi yang berakhir: logout, interceptor 401
+      // (`endSession()` di lib/api/client.ts), dan restore yang ditolak server.
+      // Cache API service worker dikunci URL, bukan token — tanpa ini user
+      // berikutnya di tablet yang sama bisa disajikan data sesi ini. Tidak
+      // ditunggu (aksi store sinkron); login menunggunya sendiri.
+      clearSession: () => {
+        set({ user: null, status: "unauthenticated", lastRestoredAt: null })
+        void clearApiCaches()
+      },
     }),
     {
       name: "maharasa-auth-session",

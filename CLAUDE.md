@@ -116,7 +116,7 @@ Perlu diingat `outletScopedKey()` **tidak** menolong di sini — ia gagal-tertut
 
 Dijaga [outlet-context.test.tsx](tests/lib/outlet-context.test.tsx) dan [use-auth-outlet-reset.test.tsx](tests/hooks/use-auth-outlet-reset.test.tsx).
 
-**`user.id` selalu string.** Semua respons user dilewatkan `transformUser()` di [lib/api/services/auth.ts](lib/api/services/auth.ts) — `/login`, `/login-pin`, dan `/auth/me`. `users.id` satu-satunya auto-increment di backend, jadi dulu ia terkirim sebagai angka dan hanya jalur login yang menormalkannya; akibatnya id berubah bentuk di tengah sesi begitu `refreshUser()` jalan. `UserResource` sekarang sudah melakukan cast, tapi normalisasi di sini tetap dipertahankan karena service worker menyimpan respons `GET /api/*` selama 5 menit.
+**`user.id` selalu string.** Semua respons user dilewatkan `transformUser()` di [lib/api/services/auth.ts](lib/api/services/auth.ts) — `/login`, `/login-pin`, dan `/auth/me`. `users.id` satu-satunya auto-increment di backend, jadi dulu ia terkirim sebagai angka dan hanya jalur login yang menormalkannya; akibatnya id berubah bentuk di tengah sesi begitu `refreshUser()` jalan. `UserResource` sekarang sudah melakukan cast, tapi normalisasi di sini tetap dipertahankan — sebagai pagar untuk respons lama, meski `/auth/me` kini tidak lagi di-cache service worker.
 
 **Pemulihan sesi (`hooks/use-auth.tsx`) — perilaku sengaja:**
 - API 401/404 saat restore → sesi dibersihkan.
@@ -165,8 +165,11 @@ Ini otorisasi sisi klien saja — kenyamanan, bukan keamanan. Penegakan sebenarn
 
 Strategi cache:
 - **CacheFirst** — `/_next/static/*`, font Google, gambar
-- **NetworkFirst, timeout 3 detik** — semua GET `/api/*` (cache 5 menit) dan navigasi halaman (cache 24 jam)
+- **NetworkFirst, timeout 3 detik** — GET `/api/*` (cache 5 menit) dan navigasi halaman (cache 24 jam)
+- **Tidak di-cache:** `/auth/me`, `/users`, `/sales`, `/closing-reports`, `/reports/pos-data` — identitas user dan angka rekonsiliasi. Daftarnya di [lib/pwa-cache-policy.mjs](lib/pwa-cache-policy.mjs); fungsinya harus **mandiri** (tanpa import/variabel luar) karena workbox menyalin source-nya ke `sw.js`.
 - Fallback dokumen: `/offline`
+
+**Cache API dikunci URL, bukan token.** Di tablet bersama, user berikutnya bisa disajikan respons user sebelumnya begitu jaringan lewat timeout 3 detik. Karena itu `api-runtime-cache` dibuang (`clearApiCaches()` di [lib/pwa-cache.ts](lib/pwa-cache.ts)) di setiap batas sesi: **login** (ditunggu sebelum `setSession`, alasan sama dengan reset outlet) dan **`clearSession()`** di `auth-store` — yang dipanggil logout, interceptor 401, dan restore yang ditolak. Dijaga `use-auth-cache-clear.test.tsx`.
 
 Dua setelan yang sudah disetel sengaja, jangan diubah tanpa alasan kuat:
 - `reloadOnOnline: false` — di internet berkedip, event online/offline memicu full reload berulang. Pemulihan sudah ditangani `ConnectivityMonitor` + `revalidateOnReconnect`.

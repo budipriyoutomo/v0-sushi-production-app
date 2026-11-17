@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useCallback, type ReactNode } from "react"
 import { authService, type LoginCredentials, type PinLoginCredentials } from "@/lib/api"
 import { getAuthToken, removeAuthToken } from "@/lib/config"
+import { clearApiCaches } from "@/lib/pwa-cache"
 import { isAuthInvalidError, isTransientApiError } from "@/services/api-errors"
 import { logOperationalError } from "@/services/error-logger"
 import { useAuthStore } from "@/stores/auth-store"
@@ -99,17 +100,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     useOutletStore.getState().setSelectedOutletId("")
   }
 
+  /**
+   * Batas sesi baru: outlet dan cache API pengguna sebelumnya dibuang.
+   *
+   * Cache API service worker dikunci URL, bukan token, jadi tanpa ini user
+   * baru bisa disajikan respons user sebelumnya saat jaringan lambat. Alasan
+   * memasangnya di login sama dengan reset outlet di atas: hanya login yang
+   * pasti dilewati setiap sesi baru. Ditunggu **sebelum** `setSession`, karena
+   * begitu sesi terpasang hook SWR langsung menembak.
+   */
+  const startFreshSession = async (loggedInUser: User) => {
+    startFreshOutletSelection()
+    await clearApiCaches()
+    setSession(loggedInUser, "authenticated")
+  }
+
   const login = async (credentials: LoginCredentials): Promise<User> => {
     const { user: loggedInUser } = await authService.login(credentials)
-    startFreshOutletSelection()
-    setSession(loggedInUser, "authenticated")
+    await startFreshSession(loggedInUser)
     return loggedInUser
   }
 
   const pinLogin = async (credentials: PinLoginCredentials): Promise<User> => {
     const { user: loggedInUser } = await authService.pinLogin(credentials)
-    startFreshOutletSelection()
-    setSession(loggedInUser, "authenticated")
+    await startFreshSession(loggedInUser)
     return loggedInUser
   }
 
