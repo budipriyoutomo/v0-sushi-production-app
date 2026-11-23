@@ -12,6 +12,10 @@ export type ClosingReportOutboxStatusFilter = 'unpublished' | 'published' | 'all
 export interface ClosingReportOutboxRow {
   id: string
   closingReportId: string
+  /** Id yang dikirim ke BI: id laporan untuk pesan submit, `<id>.v3` untuk kiriman ulang. */
+  messageId: string
+  /** Kiriman ulang `closing-report:replay` dalam versi payload baru, bukan pesan submit. */
+  isReplay: boolean
   date: string | null
   outletId: string | null
   outletCode: string | null

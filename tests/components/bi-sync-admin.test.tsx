@@ -59,6 +59,8 @@ function row(overrides: Record<string, unknown> = {}) {
   return {
     id: "row-1",
     closingReportId: "report-1",
+    messageId: "report-1",
+    isReplay: false,
     date: "2026-10-01",
     outletId: "outlet-1",
     outletCode: "BDG",
@@ -110,6 +112,19 @@ describe("BiSyncAdmin", () => {
     await user.click(screen.getByRole("button", { name: "Semua" }))
 
     expect(mocks.hookArgs[1]).toMatchObject({ status: "all" })
+  })
+
+  it("menandai kiriman ulang supaya tidak tampak seperti baris kembar", () => {
+    mocks.rows = [
+      row(),
+      row({ id: "row-2", messageId: "report-1.v3", isReplay: true, date: "2026-10-01" }),
+    ]
+
+    render(<BiSyncAdmin />)
+
+    const labels = screen.getAllByText("Kiriman ulang")
+    expect(labels).toHaveLength(1)
+    expect(labels[0]).toHaveAttribute("title", "report-1.v3")
   })
 
   it("menampilkan baris beserta sebab gagal dan jumlah percobaan", () => {

@@ -196,7 +196,14 @@ export function BiSyncAdmin() {
 
                       return (
                         <TableRow key={row.id}>
-                          <TableCell className="font-medium">{row.date}</TableCell>
+                          <TableCell className="font-medium">
+                            {row.date}
+                            {row.isReplay && (
+                              <span className="block text-xs font-normal text-muted-foreground" title={row.messageId}>
+                                Kiriman ulang
+                              </span>
+                            )}
+                          </TableCell>
                           <TableCell>
                             <StatusCell row={row} />
                           </TableCell>
