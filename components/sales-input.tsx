@@ -19,6 +19,7 @@ import {
 } from '@/lib/sales-reconciliation'
 import type { PlateColor } from '@/components/plate-color-badge'
 import { PlateColorBadge } from '@/components/plate-color-badge'
+import { formatServerDateTime } from '@/lib/date-time'
 import { Textarea } from '@/components/ui/textarea'
 import { Pencil, AlertCircle, CheckCircle, Download, Loader2, Save, FileText, MessageSquare, MessageSquarePlus } from 'lucide-react'
 
@@ -968,7 +969,7 @@ export function SalesInput() {
                               {totalSelisih > 0 ? '+' : ''}{totalSelisih}
                             </span>
                           </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{draft.created_at}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{formatServerDateTime(draft.created_at)}</TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               <Button

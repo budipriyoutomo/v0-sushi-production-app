@@ -3,7 +3,10 @@ import apiClient from '../client'
 export interface WasteEntry {
   id: string
   outletId: string
+  /** Jam UTC yang diformat server. Pakai `recordedAt` untuk tampilan. */
   time: string
+  /** ISO-8601 dengan offset. */
+  recordedAt: string | null
   menuId: string
   menuName: string
   plateColorId: string
