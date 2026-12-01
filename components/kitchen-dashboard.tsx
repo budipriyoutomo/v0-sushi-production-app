@@ -86,10 +86,36 @@ const getStatus = (
           {(() => {
             const totalProduced = stats.reduce((sum, s) => sum + s.produced, 0)
             const totalTarget = stats.reduce((sum, s) => sum + s.targetToday, 0)
-            const percentage = totalTarget > 0 ? (totalProduced / totalTarget) * 100 : 0
+            // Target 0 berarti Production Plan hari ini belum diisi, bukan
+            // dapur gagal mencapai target. Dulu tampil "20 / 0 plates" dengan
+            // 0.0% merah.
+            const hasTarget = totalTarget > 0
+            const percentage = hasTarget ? (totalProduced / totalTarget) * 100 : 0
             const isOverTarget = percentage > 100
             const isUnderTarget = percentage < 80
-            
+
+            if (!hasTarget) {
+              return (
+                <Card className="border-2 border-dashed border-muted-foreground/20 bg-muted/30">
+                  <CardContent className="p-4 md:p-6">
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium text-muted-foreground">Total Production Progress</p>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-3xl md:text-4xl font-bold">{totalProduced}</span>
+                          <span className="text-sm text-muted-foreground">plates</span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-lg md:text-xl font-semibold text-muted-foreground">Target belum diisi</p>
+                        <p className="text-xs text-muted-foreground">Isi Production Plan untuk melihat progres.</p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            }
+
             return (
               <Card className="border-2 border-primary/20 bg-primary/5">
                 <CardContent className="p-4 md:p-6">

@@ -13,6 +13,7 @@ import { useOutlet } from "@/lib/outlet-context"
 import { usePlateColors } from "@/hooks/use-plate-colors"
 import { useToast } from "@/hooks/use-toast"
 import { wasteService, type WasteSummary } from "@/lib/api"
+import { formatServerTime } from "@/lib/date-time"
 import { Loader2, Search, Calendar, Eye } from "lucide-react"
 
 interface WasteEntryLocal {
@@ -146,7 +147,10 @@ export function WasteManagement() {
       // Transform API entries to local format
       const transformedEntries: WasteEntryLocal[] = wasteEntries.map((entry) => ({
         id: entry.id,
-        time: entry.time,
+        // `time` dari server berisi jam UTC; jam dinding dibentuk dari titik
+        // waktunya. `time` hanya cadangan untuk backend yang belum mengirim
+        // `recordedAt`.
+        time: entry.recordedAt ? formatServerTime(entry.recordedAt) : entry.time,
         sushiName: entry.menuName || '-',
         plateColor: entry.plateColorName || entry.plateColorId,
         plateColorId: entry.plateColorId,
