@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { OutletSelector } from '@/components/outlet-selector'
 import { useToast } from '@/hooks/use-toast'
 import { PlateColorBadge } from '@/components/plate-color-badge'
-import { RefreshCw, Download, FileText, Loader2 } from 'lucide-react'
+import { RefreshCw, Loader2 } from 'lucide-react'
 import { useOutlet } from '@/lib/outlet-context'
 import { closingReportService, type ClosingReportSummary, getApiError } from '@/lib/api'
 
@@ -129,22 +129,6 @@ export default function ClosingReportsPage() {
     fetchReports()
   }
 
-  const handleExportExcel = () => {
-    toast({
-      title: 'Exporting',
-      description: 'Generating Excel file...',
-    })
-    // Excel export logic would go here
-  }
-
-  const handleExportPDF = () => {
-    toast({
-      title: 'Exporting',
-      description: 'Generating PDF file...',
-    })
-    // PDF export logic would go here
-  }
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -156,7 +140,7 @@ export default function ClosingReportsPage() {
       {/* Controls */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Filters & Export</CardTitle>
+          <CardTitle className="text-lg">Filters</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Row 1: Date Filter & Outlet Selector */}
@@ -236,7 +220,8 @@ export default function ClosingReportsPage() {
             </div>
           )}
 
-          {/* Row 3: Custom Option & Export */}
+          {/* Row 3: Custom Option. Tombol Excel/PDF dibuang: keduanya hanya
+              memunculkan toast tanpa menghasilkan berkas apa pun. */}
           <div className="flex gap-2 pt-2 border-t">
             <Button
               variant={dateRange === 'custom' ? 'default' : 'outline'}
@@ -244,24 +229,6 @@ export default function ClosingReportsPage() {
               className="flex-1"
             >
               Custom Range
-            </Button>
-            <Button
-              onClick={handleExportExcel}
-              variant="outline"
-              className="gap-2"
-              disabled={displayedItems.length === 0}
-            >
-              <Download className="w-4 h-4" />
-              Excel
-            </Button>
-            <Button
-              onClick={handleExportPDF}
-              variant="outline"
-              className="gap-2"
-              disabled={displayedItems.length === 0}
-            >
-              <FileText className="w-4 h-4" />
-              PDF
             </Button>
           </div>
         </CardContent>

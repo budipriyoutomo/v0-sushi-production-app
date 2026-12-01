@@ -189,7 +189,6 @@ export function ProductionMonitoringDashboard() {
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-          <Button variant="outline" size="sm">Export Data</Button>
         </div>
       </div>
 
