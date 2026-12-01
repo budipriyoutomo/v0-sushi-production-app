@@ -158,6 +158,16 @@ export function ProductionMonitoringDashboard() {
   const wastePercentage = summaryData?.wastePercentage?.toFixed(1) || (totalPlatesReleased > 0 ? ((totalExpiredPlates / totalPlatesReleased) * 100).toFixed(1) : '0')
   const totalWasteCost = wasteCostData.reduce((sum, item) => sum + item.cost, 0)
 
+  // `/reports/daily-summary` belum mengirim data analitik per warna maupun per
+  // menu, jadi dua tab ini dulu selalu kosong dengan pesan developer. Tab baru
+  // muncul kalau datanya ada.
+  const hasAnalytics = beltPerformanceData.length > 0 || colorPlateData.length > 0
+  const hasProducts = topProductsData.length > 0 || (summaryData?.topSellingItems?.length ?? 0) > 0
+  const currentTab =
+    (activeTab === 'analytics' && !hasAnalytics) || (activeTab === 'products' && !hasProducts)
+      ? 'reconciliation'
+      : activeTab
+
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
@@ -255,35 +265,41 @@ export function ProductionMonitoringDashboard() {
           </div>
 
           {/* Navigation Tabs Header */}
+          {(hasAnalytics || hasProducts) && (
           <div className="flex border-b border-muted gap-2">
             <button
               onClick={() => setActiveTab('reconciliation')}
               className={`pb-3 px-4 text-sm font-medium transition-colors border-b-2 -mb-[2px] ${
-                activeTab === 'reconciliation' ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
+                currentTab === 'reconciliation' ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
               POS & Belt Reconciliation
             </button>
+            {hasAnalytics && (
             <button
               onClick={() => setActiveTab('analytics')}
               className={`pb-3 px-4 text-sm font-medium transition-colors border-b-2 -mb-[2px] ${
-                activeTab === 'analytics' ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
+                currentTab === 'analytics' ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
               Belt & Plate Analytics
             </button>
+            )}
+            {hasProducts && (
             <button
               onClick={() => setActiveTab('products')}
               className={`pb-3 px-4 text-sm font-medium transition-colors border-b-2 -mb-[2px] ${
-                activeTab === 'products' ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
+                currentTab === 'products' ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
               Product Performance
             </button>
+            )}
           </div>
+          )}
 
           {/* TAB 1: RECONCILIATION */}
-          {activeTab === 'reconciliation' && (
+          {currentTab === 'reconciliation' && (
             <div className="space-y-6">
               {totalSelisih !== 0 && (
                 <div className="flex items-center gap-3 p-4 bg-red-50 text-red-800 dark:bg-red-950/30 dark:text-red-300 rounded-xl border border-red-200">
@@ -358,13 +374,13 @@ export function ProductionMonitoringDashboard() {
                   </Card>
                 </>
               ) : (
-                <div className="p-8 text-center text-muted-foreground bg-muted/20 border rounded-xl">No reconciliation items available for this date payload.</div>
+                <div className="p-8 text-center text-muted-foreground bg-muted/20 border rounded-xl">Belum ada Sales Input untuk tanggal ini.</div>
               )}
             </div>
           )}
 
           {/* TAB 2: OPERATIONAL & BELT ANALYTICS */}
-          {activeTab === 'analytics' && (
+          {currentTab === 'analytics' && (
             <div className="space-y-6">
               {beltPerformanceData.length > 0 && (
                 <Card>
@@ -433,13 +449,13 @@ export function ProductionMonitoringDashboard() {
                   </CardContent>
                 </Card>
               ) : (
-                <div className="p-8 text-center text-muted-foreground bg-muted/20 border rounded-xl">No explicit plate color categorization analytics array present.</div>
+                <div className="p-8 text-center text-muted-foreground bg-muted/20 border rounded-xl">Belum ada data per warna piring untuk tanggal ini.</div>
               )}
             </div>
           )}
 
           {/* TAB 3: PRODUCT PERFORMANCE */}
-          {activeTab === 'products' && (
+          {currentTab === 'products' && (
             <div className="grid gap-6 md:grid-cols-3">
               {/* Left Column: Top Selling Quick-List */}
               {summaryData.topSellingItems && summaryData.topSellingItems.length > 0 && (
@@ -503,7 +519,7 @@ export function ProductionMonitoringDashboard() {
                       </tbody>
                     </table>
                   ) : (
-                    <div className="p-8 text-center text-muted-foreground">No detailed top products analytics table received.</div>
+                    <div className="p-8 text-center text-muted-foreground">Belum ada data per menu untuk tanggal ini.</div>
                   )}
                 </CardContent>
               </Card>
