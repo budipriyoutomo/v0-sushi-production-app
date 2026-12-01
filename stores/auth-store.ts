@@ -4,6 +4,7 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import type { User } from "@/lib/types"
 import { clearApiCaches } from "@/lib/pwa-cache"
+import { useProducePrefsStore } from "@/stores/produce-prefs-store"
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated"
 
@@ -32,6 +33,9 @@ export const useAuthStore = create<AuthState>()(
       clearSession: () => {
         set({ user: null, status: "unauthenticated", lastRestoredAt: null })
         void clearApiCaches()
+        // Filter warna layar produce adalah pilihan sesi ini, bukan milik
+        // orang berikutnya di tablet yang sama.
+        useProducePrefsStore.getState().clearSessionPrefs()
       },
     }),
     {
