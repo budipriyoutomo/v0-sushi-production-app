@@ -466,6 +466,20 @@ export function SalesInput() {
       return
     }
 
+    // Server menolak hal yang sama (`SalesService::assertBalanced()`); ini
+    // hanya supaya operator tidak perlu menunggu round-trip untuk tahu.
+    const unbalanced = salesEntries.filter((entry) => entry.selisih !== 0)
+    if (unbalanced.length > 0) {
+      toast({
+        title: 'Masih ada selisih',
+        description: `Sales tidak bisa disubmit selama masih ada selisih: ${unbalanced
+          .map((entry) => `${entry.plateColorName} (${entry.selisih > 0 ? '+' : ''}${entry.selisih})`)
+          .join(', ')}. Isi adjustment/compensation sampai selisih 0, atau simpan sebagai draft dulu.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
     setIsSubmitting(true)
     try {
       await salesService.create({
@@ -677,7 +691,12 @@ export function SalesInput() {
                 )}
                 {isSavingDraft ? 'Saving...' : 'Save Draft'}
               </Button>
-              <Button onClick={handleSubmit} className="flex-1" disabled={isSavingDraft || isSubmitting}>
+              <Button
+                onClick={handleSubmit}
+                className="flex-1"
+                disabled={isSavingDraft || isSubmitting || hasDiscrepancies}
+                title={hasDiscrepancies ? 'Selesaikan semua selisih (harus 0) sebelum submit' : undefined}
+              >
                 {isSubmitting ? (
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                 ) : (
@@ -686,6 +705,12 @@ export function SalesInput() {
                 {isSubmitting ? 'Submitting...' : 'Submit Sales Data'}
               </Button>
             </div>
+            {hasDiscrepancies && (
+              <p className="mt-3 text-sm text-destructive">
+                Submit dikunci selama masih ada selisih. Isi adjustment/compensation sampai semua selisih 0,
+                atau simpan sebagai draft dulu.
+              </p>
+            )}
           </CardContent>
         </Card>
       )}
@@ -870,7 +895,7 @@ export function SalesInput() {
                   ) : (
                     <span className="flex items-center gap-1.5 text-amber-600 font-medium">
                       <AlertCircle className="w-4 h-4" />
-                      Selisih {selisih > 0 ? '+' : ''}{selisih} — data dapat disimpan dengan selisih.
+                      Selisih {selisih > 0 ? '+' : ''}{selisih} — boleh disimpan sebagai draft, tapi belum bisa disubmit.
                     </span>
                   )}
                 </div>

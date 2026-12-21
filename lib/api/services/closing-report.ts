@@ -1,4 +1,5 @@
 import apiClient from '../client'
+import { filenameFromDisposition } from '../content-disposition'
 
 export interface ClosingReportPlateColor {
   id: string
@@ -83,6 +84,22 @@ export interface ClosingReportListParams {
   status?: 'draft' | 'submitted' | 'verified'
 }
 
+// Params untuk layar Closing Reports Summary (rentang tanggal wajib).
+export interface ClosingReportRangeParams {
+  outletId: string
+  startDate: string
+  endDate: string
+  status?: 'draft' | 'submitted' | 'verified'
+}
+
+export interface ClosingReportExportFile {
+  blob: Blob
+  filename: string
+}
+
+/** Halaman terbesar yang diterima `GET /closing-reports` (ClosingReportIndexRequest). */
+export const CLOSING_REPORT_MAX_PER_PAGE = 100
+
 // Create/Update closing report payload
 export interface ClosingReportPayload {
   outletId: string
@@ -129,6 +146,53 @@ class ClosingReportService {
       { params }
     )
     return response.data.data
+  }
+
+  /**
+   * Semua laporan dalam rentang, seluruh halaman.
+   *
+   * `GET /closing-reports` dipaginasi (default 15). Layar Closing Reports
+   * Summary dulu hanya membaca `data` halaman pertama, jadi rentang lebih dari
+   * 15 hari terpotong diam-diam — total di kartu ringkasan ikut salah. Di sini
+   * halaman 1 diambil dulu untuk tahu `last_page`, sisanya paralel.
+   */
+  async getAllInRange(params: ClosingReportRangeParams): Promise<ClosingReportSummary[]> {
+    type Page = { data: ClosingReportSummary[]; meta?: { last_page?: number } }
+
+    const fetchPage = (page: number) =>
+      apiClient.get<Page>(this.endpoint, {
+        params: { ...params, per_page: CLOSING_REPORT_MAX_PER_PAGE, page },
+      })
+
+    const first = await fetchPage(1)
+    const lastPage = Math.max(1, first.data.meta?.last_page ?? 1)
+
+    if (lastPage === 1) return first.data.data
+
+    const rest = await Promise.all(
+      Array.from({ length: lastPage - 1 }, (_, i) => fetchPage(i + 2))
+    )
+
+    return [first.data.data, ...rest.map((response) => response.data.data)].flat()
+  }
+
+  /**
+   * Workbook .xlsx seluruh rentang (sheet Ringkasan, Colorplate, Menu).
+   * Dirakit server supaya angkanya dari perhitungan yang sama dengan layar.
+   */
+  async exportExcel(params: ClosingReportRangeParams): Promise<ClosingReportExportFile> {
+    const response = await apiClient.get<Blob>(`${this.endpoint}/export`, {
+      params,
+      responseType: 'blob',
+    })
+
+    return {
+      blob: response.data,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'] as string | undefined,
+        `closing-report-${params.startDate}_${params.endDate}.xlsx`
+      ),
+    }
   }
 
   // Get single closing report by ID

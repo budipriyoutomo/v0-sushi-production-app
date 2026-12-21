@@ -1,4 +1,5 @@
 import apiClient from '../client'
+import { filenameFromDisposition } from '../content-disposition'
 
 /**
  * Import produksi backdate (.xlsx / CSV).
@@ -65,21 +66,7 @@ export interface BackdateTemplateFile {
 const FALLBACK_TEMPLATE_NAME = 'template-import-produksi.xlsx'
 
 function filenameFrom(disposition: string | undefined): string {
-  if (!disposition) return FALLBACK_TEMPLATE_NAME
-
-  // `filename*=UTF-8''...` didahulukan: itu bentuk yang membawa karakter non-ASCII.
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
-  if (encoded) {
-    try {
-      return decodeURIComponent(encoded[1].trim())
-    } catch {
-      // Header rusak — pakai cadangan, bukan nama setengah ter-decode.
-    }
-  }
-
-  const plain = /filename="?([^"';]+)"?/i.exec(disposition)
-
-  return plain ? plain[1].trim() : FALLBACK_TEMPLATE_NAME
+  return filenameFromDisposition(disposition, FALLBACK_TEMPLATE_NAME)
 }
 
 class ProductionImportService {

@@ -97,6 +97,8 @@ export {
   type ClosingReportPublishStatus,
   type ClosingReportParams,
   type ClosingReportListParams,
+  type ClosingReportRangeParams,
+  type ClosingReportExportFile,
   type ClosingReportPayload,
   type SubmitClosingReportPayload,
 } from './services/closing-report'

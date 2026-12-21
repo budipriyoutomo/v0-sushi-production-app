@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { format, subDays } from 'date-fns'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,9 +10,19 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { OutletSelector } from '@/components/outlet-selector'
 import { useToast } from '@/hooks/use-toast'
 import { PlateColorBadge } from '@/components/plate-color-badge'
-import { RefreshCw, Loader2 } from 'lucide-react'
+import { TablePagination } from '@/components/table-pagination'
+import { RefreshCw, Loader2, FileSpreadsheet } from 'lucide-react'
 import { useOutlet } from '@/lib/outlet-context'
-import { closingReportService, type ClosingReportSummary, getApiError } from '@/lib/api'
+import { useClosingReportSummary } from '@/hooks/use-closing-report-summary'
+import { paginate } from '@/lib/pagination'
+import { type ClosingReportRangeParams, getApiError } from '@/lib/api'
+
+const DEFAULT_PAGE_SIZE = 50
+
+/** Tanggal lokal (WIB di tablet), bukan UTC — `toISOString()` menggeser hari sebelum jam 07:00. */
+function localDate(daysAgo = 0): string {
+  return format(subDays(new Date(), daysAgo), 'yyyy-MM-dd')
+}
 
 export default function ClosingReportsPage() {
   const { toast } = useToast()
@@ -19,14 +30,22 @@ export default function ClosingReportsPage() {
   const [dateRange, setDateRange] = useState<'today' | 'yesterday' | 'custom'>('today')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
-  const [reports, setReports] = useState<ClosingReportSummary[]>([])
-  const [isLoading, setIsLoading] = useState(false)
   const [reportDataView, setReportDataView] = useState<'colorplate' | 'menu'>('colorplate')
+  const [query, setQuery] = useState<ClosingReportRangeParams | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
-  const today = new Date().toISOString().split('T')[0]
-  const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0]
+  // Hasil milik outlet lain tidak ditampilkan begitu outlet diganti.
+  const activeQuery = query && query.outletId === selectedOutletId ? query : null
+  const { reports, isLoading, error, reload, exportExcel, isExporting } = useClosingReportSummary(activeQuery)
 
-  const fetchReports = useCallback(async () => {
+  useEffect(() => {
+    if (error) {
+      toast({ title: 'Error', description: getApiError(error).message, variant: 'destructive' })
+    }
+  }, [error, toast])
+
+  const fetchReports = () => {
     if (!selectedOutletId) {
       toast({
         title: 'Error',
@@ -36,54 +55,53 @@ export default function ClosingReportsPage() {
       return
     }
 
-    setIsLoading(true)
-    try {
-      let startDate: string
-      let endDate: string
+    let startDate: string
+    let endDate: string
 
-      if (dateRange === 'today') {
-        startDate = today
-        endDate = today
-      } else if (dateRange === 'yesterday') {
-        startDate = yesterday
-        endDate = yesterday
-      } else {
-        startDate = customStartDate
-        endDate = customEndDate
-      }
+    if (dateRange === 'today') {
+      startDate = endDate = localDate()
+    } else if (dateRange === 'yesterday') {
+      startDate = endDate = localDate(1)
+    } else {
+      startDate = customStartDate
+      endDate = customEndDate
+    }
 
-      if (!startDate || !endDate) {
-        toast({
-          title: 'Error',
-          description: 'Please select a valid date range',
-          variant: 'destructive',
-        })
-        setIsLoading(false)
-        return
-      }
-
-      const data = await closingReportService.getAll({
-        outletId: selectedOutletId,
-        startDate,
-        endDate,
-        status: 'submitted',
-      })
-
-      setReports(data)
-      toast({
-        title: 'Success',
-        description: `Loaded ${data.length} closing report(s)`,
-      })
-    } catch (error) {
+    if (!startDate || !endDate || endDate < startDate) {
       toast({
         title: 'Error',
-        description: getApiError(error).message,
+        description: 'Please select a valid date range',
         variant: 'destructive',
       })
-    } finally {
-      setIsLoading(false)
+      return
     }
-  }, [selectedOutletId, dateRange, today, yesterday, customStartDate, customEndDate, toast])
+
+    const next: ClosingReportRangeParams = { outletId: selectedOutletId, startDate, endDate, status: 'submitted' }
+    setPage(1)
+
+    if (
+      activeQuery &&
+      activeQuery.startDate === next.startDate &&
+      activeQuery.endDate === next.endDate
+    ) {
+      // Rentang sama → key SWR sama, jadi muat ulang eksplisit.
+      void reload()
+    } else {
+      setQuery(next)
+    }
+  }
+
+  const handleExport = async () => {
+    try {
+      await exportExcel()
+    } catch (exportError) {
+      toast({
+        title: 'Export gagal',
+        description: getApiError(exportError).message,
+        variant: 'destructive',
+      })
+    }
+  }
 
   const allItems = useMemo(() => {
     return reports.flatMap((report) =>
@@ -124,6 +142,12 @@ export default function ClosingReportsPage() {
   }, [reports])
 
   const displayedItems = reportDataView === 'menu' ? allMenuItems : allItems
+  const pageSlice = paginate(displayedItems, page, pageSize)
+
+  const switchView = (view: 'colorplate' | 'menu') => {
+    setReportDataView(view)
+    setPage(1)
+  }
 
   const handleRefresh = () => {
     fetchReports()
@@ -220,8 +244,8 @@ export default function ClosingReportsPage() {
             </div>
           )}
 
-          {/* Row 3: Custom Option. Tombol Excel/PDF dibuang: keduanya hanya
-              memunculkan toast tanpa menghasilkan berkas apa pun. */}
+          {/* Row 3: Custom Option + Export. Excel dirakit server untuk seluruh
+              rentang yang sedang dimuat, bukan hanya halaman yang tampil. */}
           <div className="flex gap-2 pt-2 border-t">
             <Button
               variant={dateRange === 'custom' ? 'default' : 'outline'}
@@ -229,6 +253,20 @@ export default function ClosingReportsPage() {
               className="flex-1"
             >
               Custom Range
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handleExport}
+              className="flex-1 gap-2"
+              disabled={!activeQuery || isExporting || isLoading}
+              title={activeQuery ? `${activeQuery.startDate} s/d ${activeQuery.endDate}` : 'Klik "Get Data" dulu'}
+            >
+              {isExporting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="w-4 h-4" />
+              )}
+              {isExporting ? 'Exporting...' : 'Export Excel'}
             </Button>
           </div>
         </CardContent>
@@ -245,7 +283,7 @@ export default function ClosingReportsPage() {
                   type="button"
                   size="sm"
                   variant={reportDataView === 'colorplate' ? 'default' : 'ghost'}
-                  onClick={() => setReportDataView('colorplate')}
+                  onClick={() => switchView('colorplate')}
                   className="h-8"
                 >
                   Colorplate
@@ -254,7 +292,7 @@ export default function ClosingReportsPage() {
                   type="button"
                   size="sm"
                   variant={reportDataView === 'menu' ? 'default' : 'ghost'}
-                  onClick={() => setReportDataView('menu')}
+                  onClick={() => switchView('menu')}
                   className="h-8"
                 >
                   Menu
@@ -313,8 +351,8 @@ export default function ClosingReportsPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  displayedItems.map((item, idx) => (
-                    <TableRow key={`${item.reportId}-${item.code}-${idx}`}>
+                  pageSlice.items.map((item, idx) => (
+                    <TableRow key={`${item.reportId}-${item.code}-${pageSlice.from + idx}`}>
                       <TableCell className="font-mono font-semibold text-sm">{item.code}</TableCell>
                       <TableCell className="font-medium">{item.itemName}</TableCell>
                       <TableCell className="text-right">Rp {item.sellingPrice.toLocaleString('id-ID')}</TableCell>
@@ -339,10 +377,22 @@ export default function ClosingReportsPage() {
               </TableBody>
             </Table>
           </div>
+          {!isLoading && (
+            <TablePagination
+              slice={pageSlice}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size)
+                setPage(1)
+              }}
+              itemLabel="rows"
+            />
+          )}
         </CardContent>
       </Card>
 
-      {/* Summary Cards */}
+      {/* Summary Cards — total seluruh rentang, bukan hanya halaman yang tampil. */}
       {reports.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card className="bg-blue-50 border-blue-200">

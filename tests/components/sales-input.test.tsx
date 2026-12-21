@@ -51,7 +51,11 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }
 
 import { SalesInput } from "@/components/sales-input"
 
-function draft() {
+/**
+ * Draft yang sudah seimbang (selisih 0): adjustment+compensation per warna
+ * sama dengan total rinciannya. `unbalanced` → selisih +2, belum bisa submit.
+ */
+function draft({ unbalanced = false }: { unbalanced?: boolean } = {}) {
   return {
     id: "draft-1",
     date: "2026-09-10",
@@ -65,9 +69,9 @@ function draft() {
         sold: 8,
         production: 8,
         waste: 1,
-        adjustment: 0,
-        compensation: 0,
-        selisih: 2,
+        adjustment: unbalanced ? 0 : 1,
+        compensation: unbalanced ? 0 : 1,
+        selisih: unbalanced ? 2 : 0,
         details: [
           {
             menu_id: MENU_ID,
@@ -179,6 +183,8 @@ describe("SalesInput — draft yang dibuka ulang", () => {
   })
 
   it("dialog detail memakai rincian draft, bukan nol dari server", async () => {
+    // Tombol detail hanya muncul di baris yang masih berselisih.
+    mocks.getAll.mockResolvedValue([draft({ unbalanced: true })])
     mocks.getProductionMenuDetail.mockResolvedValue([
       { menuId: MENU_ID, menuName: "Salmon", totalProduced: 9, totalSold: 8, totalWasted: 1, adjustment: 0, compensation: 0 },
     ])
@@ -188,6 +194,28 @@ describe("SalesInput — draft yang dibuka ulang", () => {
     const dialog = await screen.findByRole("dialog")
 
     await waitFor(() => expect(within(dialog).getAllByDisplayValue("1")).toHaveLength(2))
+  })
+
+  it("mengunci submit selama masih ada selisih", async () => {
+    mocks.getAll.mockResolvedValue([draft({ unbalanced: true })])
+    const user = await loadDraft()
+
+    const submit = screen.getByRole("button", { name: /submit sales data/i })
+    expect(submit).toBeDisabled()
+    expect(screen.getByText(/submit dikunci selama masih ada selisih/i)).toBeInTheDocument()
+
+    await user.click(submit)
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it("tetap boleh menyimpan draft yang masih berselisih", async () => {
+    mocks.getAll.mockResolvedValue([draft({ unbalanced: true })])
+    const user = await loadDraft()
+
+    await user.click(screen.getByRole("button", { name: /save draft/i }))
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
+    expect(mocks.create.mock.calls[0][0].status).toBe("draft")
   })
 
   it("tetap menampilkan nama warna di tabel", async () => {
@@ -236,6 +264,17 @@ describe("SalesInput — Get Data POS", () => {
     await screen.findByText(/discrepancies found/i)
     return { user, ...utils }
   }
+
+  it("membuka submit begitu selisih ditutup sampai 0", async () => {
+    const { user } = await fetchPOS()
+
+    expect(screen.getByRole("button", { name: /submit sales data/i })).toBeDisabled()
+
+    const [adjustment] = screen.getAllByRole("spinbutton")
+    await user.type(adjustment, "2")
+
+    expect(screen.getByRole("button", { name: /submit sales data/i })).toBeEnabled()
+  })
 
   it("menghitung selisih dengan rumus server: pos - (sold + adjustment + compensation)", async () => {
     const { user } = await fetchPOS()
@@ -297,7 +336,8 @@ describe("SalesInput — Get Data POS", () => {
     await waitFor(() => expect(mocks.getPOSData).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(localStorage.getItem(key)).toBeNull())
 
-    await user.click(screen.getByRole("button", { name: /submit sales data/i }))
+    // Selisih masih +2, jadi submit terkunci — draft memakai payload yang sama.
+    await user.click(screen.getByRole("button", { name: /save draft/i }))
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
     expect(mocks.create.mock.calls[0][0].items[0].details).toBeUndefined()
   })
