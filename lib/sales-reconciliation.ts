@@ -45,6 +45,22 @@ export function readSalesDetails(outletId: string, date: string, plateColorId: s
 }
 
 /**
+ * Apakah rincian per menu menjelaskan seluruh adjustment/compensation warna itu.
+ *
+ * BI menerima angka per menu: adjustment yang hanya ada di tingkat warna
+ * terkirim sebagai 0 tanpa tanda apa pun. Server menolak hal yang sama
+ * (`SalesService::assertDetailsExplainItems()`).
+ */
+export function detailsExplainEntry(
+  entry: { adjustment: number; compensation: number },
+  details: Pick<StoredMenuDetail, 'adjustment' | 'compensation'>[],
+): boolean {
+  const adjustment = details.reduce((sum, d) => sum + (d.adjustment || 0), 0)
+  const compensation = details.reduce((sum, d) => sum + (d.compensation || 0), 0)
+  return adjustment === entry.adjustment && compensation === entry.compensation
+}
+
+/**
  * Buang semua rincian tersimpan untuk satu outlet + tanggal.
  *
  * Dipanggil saat data POS ditarik ulang: entri kembali ke adjustment 0, jadi

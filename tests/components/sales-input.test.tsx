@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   getProductionMenuDetail: vi.fn(),
   toast: vi.fn(),
   outletId: "outlet-1",
+  menus: [] as { id: string; menuname: string; plateColorId: string }[],
 }))
 
 vi.mock("@/lib/api", () => ({
@@ -48,6 +49,8 @@ vi.mock("@/lib/outlet-context", () => ({
 vi.mock("@/components/outlet-selector", () => ({ OutletSelector: () => null }))
 
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }))
+
+vi.mock("@/hooks/use-menus", () => ({ useMenus: () => ({ menus: mocks.menus }) }))
 
 import { SalesInput } from "@/components/sales-input"
 
@@ -178,12 +181,16 @@ describe("SalesInput — draft yang dibuka ulang", () => {
     expect(localStorage.getItem(staleKey)).toBeNull()
 
     await user.click(screen.getByRole("button", { name: /submit sales data/i }))
-    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
-    expect(mocks.create.mock.calls[0][0].items[0].details).toBeUndefined()
+
+    // Draft lama: adjustment ada di tingkat warna, tapi tanpa rincian per menu.
+    // Kalau lolos, BI menerima 0.
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Rincian per menu belum lengkap" })
+    )
   })
 
   it("dialog detail memakai rincian draft, bukan nol dari server", async () => {
-    // Tombol detail hanya muncul di baris yang masih berselisih.
     mocks.getAll.mockResolvedValue([draft({ unbalanced: true })])
     mocks.getProductionMenuDetail.mockResolvedValue([
       { menuId: MENU_ID, menuName: "Salmon", totalProduced: 9, totalSold: 8, totalWasted: 1, adjustment: 0, compensation: 0 },
@@ -250,8 +257,25 @@ describe("SalesInput — Get Data POS", () => {
     mocks.getPOSData.mockReset().mockResolvedValue([posRow()])
     mocks.create.mockReset().mockResolvedValue({})
     mocks.toast.mockReset()
+    mocks.menus = []
+    mocks.getProductionMenuDetail.mockReset().mockResolvedValue([
+      { menuId: MENU_ID, menuName: "Salmon", totalProduced: 9, totalSold: 8, totalWasted: 1, adjustment: 0, compensation: 0 },
+    ])
     localStorage.clear()
   })
+
+  type User = ReturnType<typeof userEvent.setup>
+
+  /** Isi adjustment lewat dialog rincian — satu-satunya jalurnya. */
+  async function adjustViaDialog(user: User, value: string) {
+    await user.click(screen.getByTitle(/edit \/ view detail/i))
+    const dialog = await screen.findByRole("dialog")
+    const [adjustment] = await within(dialog).findAllByRole("spinbutton")
+    await user.clear(adjustment)
+    await user.type(adjustment, value)
+    await user.click(within(dialog).getByRole("button", { name: /save to plate color/i }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  }
 
   function dateInput(container: HTMLElement) {
     return container.querySelector('input[type="date"]') as HTMLInputElement
@@ -270,18 +294,81 @@ describe("SalesInput — Get Data POS", () => {
 
     expect(screen.getByRole("button", { name: /submit sales data/i })).toBeDisabled()
 
-    const [adjustment] = screen.getAllByRole("spinbutton")
-    await user.type(adjustment, "2")
+    await adjustViaDialog(user, "2")
 
     expect(screen.getByRole("button", { name: /submit sales data/i })).toBeEnabled()
+  })
+
+  /**
+   * Adjustment yang dulu diketik langsung di tabel tersimpan per warna tanpa
+   * rincian menu, dan BI menerimanya sebagai 0 (STTSM 17 Okt 2026, Gold -6).
+   */
+  it("tidak menyediakan input adjustment/compensation di tabel", async () => {
+    await fetchPOS()
+
+    expect(screen.queryAllByRole("spinbutton")).toHaveLength(0)
+  })
+
+  it("mengirim adjustment beserta rincian menunya", async () => {
+    const { user } = await fetchPOS()
+    await adjustViaDialog(user, "2")
+
+    await user.click(screen.getByRole("button", { name: /submit sales data/i }))
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
+
+    const item = mocks.create.mock.calls[0][0].items[0]
+    expect(item.adjustment).toBe(2)
+    expect(item.details).toEqual([expect.objectContaining({ menu_id: MENU_ID, adjustment: 2 })])
+  })
+
+  it("rincian masih bisa diperbaiki setelah selisih 0", async () => {
+    const { user } = await fetchPOS()
+    await adjustViaDialog(user, "2")
+    await adjustViaDialog(user, "1")
+
+    expect(screen.getByRole("button", { name: /submit sales data/i })).toBeDisabled()
+  })
+
+  it("warna tanpa produksi: menu dipilih manual, dan tetap ada saat dibuka lagi", async () => {
+    mocks.getPOSData.mockResolvedValue([{ ...posRow(), posSold: 1, productionSold: 0, productionWaste: 0, selisih: 1 }])
+    mocks.getProductionMenuDetail.mockResolvedValue([])
+    mocks.menus = [
+      { id: MENU_ID, menuname: "Salmon", plateColorId: PLATE_COLOR_ID },
+      { id: "menu-lain", menuname: "Tuna", plateColorId: "warna-lain" },
+    ]
+    const { user } = await fetchPOS()
+
+    await user.click(screen.getByTitle(/edit \/ view detail/i))
+    const select = await screen.findByLabelText("Tambah menu")
+    // Hanya menu warna itu.
+    expect(within(select).queryByText("Tuna")).not.toBeInTheDocument()
+    await user.selectOptions(select, MENU_ID)
+
+    const dialog = screen.getByRole("dialog")
+    await user.type(within(dialog).getAllByRole("spinbutton")[0], "1")
+    await user.click(within(dialog).getByRole("button", { name: /save to plate color/i }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    await user.click(screen.getByTitle(/edit \/ view detail/i))
+    expect(await screen.findByDisplayValue("1")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+
+    await user.click(screen.getByRole("button", { name: /submit sales data/i }))
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
+    expect(mocks.create.mock.calls[0][0].items[0].details).toEqual([
+      {
+        menu_id: MENU_ID, menu_name: "Salmon",
+        total_produced: 0, total_sold: 0, total_wasted: 0,
+        adjustment: 1, compensation: 0,
+      },
+    ])
   })
 
   it("menghitung selisih dengan rumus server: pos - (sold + adjustment + compensation)", async () => {
     const { user } = await fetchPOS()
 
     // pos 10, sold 8 → operator menutup selisih +2 dengan adjustment +2.
-    const [adjustment] = screen.getAllByRole("spinbutton")
-    await user.type(adjustment, "2")
+    await adjustViaDialog(user, "2")
 
     expect(await screen.findByText(/all sales match system/i)).toBeInTheDocument()
 

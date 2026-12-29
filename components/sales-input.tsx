@@ -9,10 +9,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { OutletSelector } from '@/components/outlet-selector'
 import { useToast } from '@/hooks/use-toast'
 import { useOutlet } from '@/lib/outlet-context'
+import { useMenus } from '@/hooks/use-menus'
 import { reportsService, salesService, getApiError, type POSData, type ProductionMenuDetailItem, type SalesDraft } from '@/lib/api'
 import {
   computeSelisih,
   clearSalesDetails,
+  detailsExplainEntry,
   readSalesDetails,
   salesDetailKey,
   type StoredMenuDetail,
@@ -61,6 +63,18 @@ export function SalesInput() {
   const [productionDetail, setProductionDetail] = useState<ProductionMenuDetailItem[] | null>(null)
   const [editableDetail, setEditableDetail] = useState<ProductionMenuDetailItem[] | null>(null)
   const [isLoadingDetail, setIsLoadingDetail] = useState(false)
+
+  // Menu yang bisa ditambahkan manual di dialog rincian: warna yang terjual di
+  // POS tapi tidak diproduksi hari itu tidak punya baris menu, padahal
+  // penyesuaiannya harus menempel ke sebuah menu supaya sampai ke BI.
+  const { menus } = useMenus(selectedOutletId)
+  const addableMenus = editableDetail
+    ? menus.filter(
+        (menu) =>
+          menu.plateColorId === selectedEntryDetail?.plateColorId &&
+          !editableDetail.some((item) => item.menuId === menu.id)
+      )
+    : []
 
   // Sales Draft Dialog state
   const [draftDialogOpen, setDraftDialogOpen] = useState(false)
@@ -261,14 +275,21 @@ export function SalesInput() {
       // Nilai yang sudah disimpan (dari dialog ini atau dari draft yang
       // dibuka ulang) menang atas nol dari server — kalau tidak, membuka
       // dialog lalu menekan Save menimpa rincian dengan nol.
-      const stored = new Map(
-        readSalesDetails(selectedOutletId, selectedDate, entry.plateColorId).map((d) => [d.menuId, d])
+      const storedDetails = readSalesDetails(selectedOutletId, selectedDate, entry.plateColorId)
+      const stored = new Map(storedDetails.map((d) => [d.menuId, d]))
+      // Menu yang ditambahkan manual tidak ada di data produksi, jadi harus
+      // dibawa dari simpanan — kalau tidak, penyesuaiannya hilang saat dibuka.
+      const addedManually = storedDetails.filter(
+        (d) => d.totalProduced === 0 && !detail.some((item) => item.menuId === d.menuId)
       )
-      setEditableDetail(detail.map(item => ({
-        ...item,
-        adjustment: stored.get(item.menuId)?.adjustment ?? (item.adjustment || 0),
-        compensation: stored.get(item.menuId)?.compensation ?? (item.compensation || 0),
-      })))
+      setEditableDetail([
+        ...detail.map(item => ({
+          ...item,
+          adjustment: stored.get(item.menuId)?.adjustment ?? (item.adjustment || 0),
+          compensation: stored.get(item.menuId)?.compensation ?? (item.compensation || 0),
+        })),
+        ...addedManually,
+      ])
     } catch (error) {
       toast({
         title: 'Error',
@@ -278,6 +299,23 @@ export function SalesInput() {
     } finally {
       setIsLoadingDetail(false)
     }
+  }
+
+  const handleAddMenu = (menuId: string) => {
+    const menu = addableMenus.find((m) => m.id === menuId)
+    if (!menu) return
+    setEditableDetail((prev) => [
+      ...(prev ?? []),
+      {
+        menuId: menu.id,
+        menuName: menu.menuname,
+        totalProduced: 0,
+        totalSold: 0,
+        totalWasted: 0,
+        adjustment: 0,
+        compensation: 0,
+      },
+    ])
   }
 
   // Handle adjustment change in detail dialog
@@ -345,7 +383,11 @@ export function SalesInput() {
       date: selectedDate,
       totalAdjustment,
       totalCompensation,
-      menuDetails: editableDetail.map(item => ({
+      // Menu tambahan yang akhirnya tidak diisi tidak ikut disimpan: ia akan
+      // terkirim ke BI sebagai menu dengan semua angka 0.
+      menuDetails: editableDetail.filter(
+        (item) => item.totalProduced !== 0 || item.adjustment !== 0 || item.compensation !== 0
+      ).map(item => ({
         menuId: item.menuId,
         menuName: item.menuName,
         totalProduced: item.totalProduced,
@@ -480,6 +522,23 @@ export function SalesInput() {
       return
     }
 
+    // Sama dengan `SalesService::assertDetailsExplainItems()` — kena terutama
+    // draft lama yang adjustment-nya dulu diketik langsung di tabel.
+    const unexplained = salesEntries.filter(
+      (entry) =>
+        !detailsExplainEntry(entry, readSalesDetails(selectedOutletId, selectedDate, entry.plateColorId))
+    )
+    if (unexplained.length > 0) {
+      toast({
+        title: 'Rincian per menu belum lengkap',
+        description: `Adjustment/compensation belum dirinci per menu: ${unexplained
+          .map((entry) => entry.plateColorName)
+          .join(', ')}. Klik ikon pensil di baris itu, isi per menu, lalu simpan.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
     setIsSubmitting(true)
     try {
       await salesService.create({
@@ -601,26 +660,10 @@ export function SalesInput() {
                         <TableCell className="text-right">{entry.productionSold}</TableCell>
                         <TableCell className="text-right">{entry.productionWaste}</TableCell>
                         <TableCell className="text-center">
-                          <Input
-                            type="number"
-                            className="h-8 w-20 text-center mx-auto"
-                            value={entry.adjustment === 0 ? '' : entry.adjustment}
-                            placeholder="0"
-                            onChange={(e) =>
-                              handleAdjustmentChange(entry.id, Number.parseInt(e.target.value) || 0)
-                            }
-                          />
+                          {entry.adjustment}
                         </TableCell>
                         <TableCell className="text-center">
-                          <Input
-                            type="number"
-                            className="h-8 w-20 text-center mx-auto"
-                            value={entry.compensation === 0 ? '' : entry.compensation}
-                            placeholder="0"
-                            onChange={(e) =>
-                              handleCompensationChange(entry.id, Number.parseInt(e.target.value) || 0)
-                            }
-                          />
+                          {entry.compensation}
                         </TableCell>
                         <TableCell className="text-right">
                           <span className={entry.selisih !== 0 ? 'text-destructive font-semibold' : 'text-green-600 font-semibold'}>
@@ -628,16 +671,19 @@ export function SalesInput() {
                           </span>
                         </TableCell>
                         <TableCell>
-                          {entry.selisih !== 0 && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleOpenDetail(entry)}
-                              title="Edit / View Detail"
-                            >
-                              <Pencil className="w-4 h-4 text-destructive" />
-                            </Button>
-                          )}
+                          {/* Selalu ada: ini satu-satunya tempat mengisi
+                              adjustment/compensation, termasuk memperbaikinya
+                              setelah selisih 0. */}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleOpenDetail(entry)}
+                            title="Edit / View Detail"
+                          >
+                            <Pencil
+                              className={`w-4 h-4 ${entry.selisih !== 0 ? 'text-destructive' : 'text-muted-foreground'}`}
+                            />
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -707,8 +753,8 @@ export function SalesInput() {
             </div>
             {hasDiscrepancies && (
               <p className="mt-3 text-sm text-destructive">
-                Submit dikunci selama masih ada selisih. Isi adjustment/compensation sampai semua selisih 0,
-                atau simpan sebagai draft dulu.
+                Submit dikunci selama masih ada selisih. Klik ikon pensil untuk mengisi adjustment/compensation
+                per menu sampai semua selisih 0, atau simpan sebagai draft dulu.
               </p>
             )}
           </CardContent>
@@ -872,8 +918,24 @@ export function SalesInput() {
               </div>
             ) : (
               <div className="flex items-center justify-center py-16 text-muted-foreground text-sm">
-                No production data available.
+                {editableDetail
+                  ? 'Warna ini tidak diproduksi di tanggal ini. Tambahkan menu untuk mengisi penyesuaian.'
+                  : 'No production data available.'}
               </div>
+            )}
+
+            {addableMenus.length > 0 && (
+              <select
+                aria-label="Tambah menu"
+                className="h-9 rounded-md border bg-background px-3 text-sm"
+                value=""
+                onChange={(e) => handleAddMenu(e.target.value)}
+              >
+                <option value="">+ Tambah menu yang tidak diproduksi hari ini…</option>
+                {addableMenus.map((menu) => (
+                  <option key={menu.id} value={menu.id}>{menu.menuname}</option>
+                ))}
+              </select>
             )}
           </div>
 

@@ -109,3 +109,12 @@ export {
   type ClosingReportOutboxList,
   type ClosingReportOutboxStatusFilter,
 } from './services/closing-report-outbox'
+export {
+  closingCorrectionService,
+  type ClosingProblem,
+  type ClosingCorrectionMenu,
+  type ClosingCorrectionColor,
+  type ClosingCorrectionRecord,
+  type ClosingCorrectionDetail,
+  type ClosingCorrectionPayload,
+} from './services/closing-correction'

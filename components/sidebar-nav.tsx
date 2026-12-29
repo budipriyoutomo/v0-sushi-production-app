@@ -16,6 +16,7 @@ import {
   UtensilsCrossed,
   Upload,
   ArrowLeftRight,
+  ClipboardPen,
   Send,
   CalendarDays,
   Trash2, 
@@ -67,6 +68,7 @@ export function SidebarNav({ role }: SidebarNavProps) {
     { label: 'Menus', href: '/admin/menus', icon: UtensilsCrossed },
     { label: 'Koreksi Status', href: '/admin/production-correction', icon: ArrowLeftRight },
     { label: 'Import Backdate', href: '/admin/production-import', icon: Upload },
+    { label: 'Koreksi Closing', href: '/admin/closing-correction', icon: ClipboardPen },
     { label: 'Kirim Ulang BI', href: '/admin/bi-sync', icon: Send },
   ]
 
